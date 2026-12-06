@@ -11,8 +11,8 @@ are out of scope, see [Limitations](#limitations).
 - Pointer: a joystick that appears under your finger (tilt sets cursor velocity), or a
   trackpad mode with direct movement.
 - Clicks: one-finger tap for left, two-finger tap for right, double-tap-and-hold to drag.
-- Scroll strip on the right, volume strip on the left. Volume uses media keys, so KDE
-  shows its native OSD.
+- Scroll by dragging two fingers on the pad or with the strip on the right; volume strip
+  on the left. Volume uses media keys, so KDE shows its native OSD.
 - Keyboard: when an editable field gains focus on the PC, detected via AT-SPI, the
   phone's keyboard opens. A manual button is the fallback.
 - Send to PC: push text or links from the phone to the PC clipboard.
@@ -84,6 +84,7 @@ the PC, allow the local subnet in the VPN, for example
 | Finger drag on the pad | Move the cursor |
 | One-finger tap | Left click |
 | Two-finger tap | Right click |
+| Two-finger drag up or down | Scroll |
 | Double-tap then hold and move | Drag |
 | Right strip | Scroll |
 | Left strip drag, tap speaker | Volume, mute |
