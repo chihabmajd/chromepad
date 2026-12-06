@@ -18,6 +18,7 @@
   const VOLUME_STEP   = 16;    // px per volume step
   const VIBRATE_MS    = 20;
   const TYPE_FLUSH_MS = 240;
+  const PREVIEW_KEEP  = 160;   // characters of sent text kept in the typing strip
   const GUARD         = '​';  // zero-width guard char in the hidden field
 
   const pad        = document.getElementById('pad');
@@ -33,6 +34,9 @@
   const kbToggle   = document.getElementById('kb-toggle');
   const kbPill     = document.getElementById('kb-pill');
   const hiddenInput= document.getElementById('hidden-input');
+  const typePreview= document.getElementById('type-preview');
+  const tpSent     = document.getElementById('tp-sent');
+  const tpDraft    = document.getElementById('tp-draft');
   const settingsToggle = document.getElementById('settings-toggle');
   const settingsPanel  = document.getElementById('settings-panel');
   const settingsClose  = document.getElementById('settings-close');
@@ -415,10 +419,44 @@
   }
   function queueText(s) {
     if (!s) return;
+    previewSent(s);
     typeBuf += s;
     if (/[\s.,;:!?)\]}'"]$/.test(s)) { flushText(); return; }
     if (typeTimer) clearTimeout(typeTimer);
     typeTimer = setTimeout(flushText, TYPE_FLUSH_MS);
+  }
+
+  // The field that raises the keyboard is invisible, so this strip above the
+  // keyboard shows what was sent and, underlined, the word the keyboard is
+  // still composing (Android keyboards only commit it on space). It survives
+  // closing the keyboard and is cleared when a new PC text field gets focus.
+  let sentTail = '', draft = '';
+  function renderPreview() {
+    tpSent.textContent = sentTail;
+    tpDraft.textContent = draft;
+    typePreview.classList.toggle('empty', !sentTail && !draft);
+  }
+  function previewSent(s) {
+    sentTail = Array.from(sentTail + s).slice(-PREVIEW_KEEP).join('');
+    renderPreview();
+  }
+  function previewBackspace() {
+    sentTail = Array.from(sentTail).slice(0, -1).join('');
+    renderPreview();
+  }
+  function previewDraft(s) { draft = s || ''; renderPreview(); }
+  function clearPreview() { sentTail = draft = ''; renderPreview(); }
+
+  // Keep the strip just above the on-screen keyboard, which shrinks the
+  // visual viewport but not the layout one that fixed elements follow.
+  function placePreview() {
+    const vv = window.visualViewport;
+    const inset = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
+    document.documentElement.style.setProperty('--kb-inset', Math.round(inset) + 'px');
+  }
+  if (window.visualViewport) {
+    visualViewport.addEventListener('resize', placePreview);
+    visualViewport.addEventListener('scroll', placePreview);
   }
 
   function primeField() { hiddenInput.value = GUARD; }
@@ -429,17 +467,25 @@
     try { hiddenInput.setSelectionRange(GUARD.length, GUARD.length); } catch (_) {}
   }
 
-  function onTextFocus() { showPill(); focusHidden(); }
+  function onTextFocus() { showPill(); clearPreview(); focusHidden(); }
   function offTextFocus() { hidePill(); hiddenInput.blur(); }
   function showPill() { kbPill.classList.remove('hidden'); }
   function hidePill() { kbPill.classList.add('hidden'); }
 
-  hiddenInput.addEventListener('focus', () => { hidePill(); kbToggle.classList.add('active'); primeField(); });
-  hiddenInput.addEventListener('blur', () => { flushText(); kbToggle.classList.remove('active'); });
+  hiddenInput.addEventListener('focus', () => {
+    hidePill(); kbToggle.classList.add('active'); primeField();
+    placePreview(); typePreview.classList.remove('hidden');
+  });
+  hiddenInput.addEventListener('blur', () => {
+    flushText(); kbToggle.classList.remove('active');
+    typePreview.classList.add('hidden');
+  });
 
   hiddenInput.addEventListener('compositionstart', () => { composing = true; });
+  hiddenInput.addEventListener('compositionupdate', (e) => previewDraft(e.data));
   hiddenInput.addEventListener('compositionend', (e) => {
     composing = false;
+    previewDraft('');
     queueText(e.data);
     primeField();
     try { hiddenInput.setSelectionRange(GUARD.length, GUARD.length); } catch (_) {}
@@ -455,19 +501,22 @@
     } else if (it === 'deleteContentBackward' || it === 'deleteWordBackward' || it === 'deleteContentForward') {
       flushText();
       send({ t: 'kb' });
+      previewBackspace();
       e.preventDefault();
     } else if (it === 'insertLineBreak' || it === 'insertParagraph') {
       flushText();
       send({ t: 'ke' });
+      previewSent('↵');
       e.preventDefault();
     }
   });
 
-  // Hardware keyboards (keyCode != 229) get Enter/Backspace directly.
+  // Hardware keyboards (keyCode != 229) get Enter/Backspace directly, after
+  // any buffered text so the PC sees them in typing order.
   hiddenInput.addEventListener('keydown', (e) => {
     if (e.keyCode === 229) return;
-    if (e.key === 'Enter') { e.preventDefault(); send({ t: 'ke' }); }
-    else if (e.key === 'Backspace') { e.preventDefault(); send({ t: 'kb' }); }
+    if (e.key === 'Enter') { e.preventDefault(); flushText(); send({ t: 'ke' }); previewSent('↵'); }
+    else if (e.key === 'Backspace') { e.preventDefault(); flushText(); send({ t: 'kb' }); previewBackspace(); }
   });
 
   kbToggle.addEventListener('click', (e) => {
