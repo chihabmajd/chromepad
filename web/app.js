@@ -15,6 +15,7 @@
   const ACCEL_MAX     = 3.2;   // cap on the acceleration multiplier
   const SEND_BACKLOG  = 256;   // bytes queued in the socket before moves get merged
   const SCROLL_STEP   = 14;    // px per wheel notch
+  const FLING_IDLE_MS = 100;   // no momentum if the finger rested this long before lifting
   const VOLUME_STEP   = 16;    // px per volume step
   const VIBRATE_MS    = 20;
   const TYPE_FLUSH_MS = 240;
@@ -160,6 +161,8 @@
   let moved = false;
   let twoFinger = false;
   let twoFingerT = 0;
+  let twoIds = [];                    // the two touches of a two-finger gesture
+  let twoStartX = 0, twoStartY = 0, twoLastY = 0, twoScrolling = false;
   let dragMode = false;
   let lastTapT = 0;
   let targetVx = 0, targetVy = 0;
@@ -209,6 +212,7 @@
 
   function resetGesture() {
     joyActive = false; joyId = null; twoFinger = false;
+    twoIds = []; twoScrolling = false;
     dragMode = false; moved = false;
     targetVx = targetVy = vx = vy = accX = accY = 0;
     tpAccX = tpAccY = 0;
@@ -251,17 +255,48 @@
         startSendLoop();
       }
     } else if (count === 2 && !moved) {
-      pendDx = pendDy = 0;            // two-finger tap = right-click
+      pendDx = pendDy = 0;            // two-finger tap = right-click, drag = scroll
       twoFinger = true;
       twoFingerT = now;
+      twoIds = [...padTouches.keys()];
+      const p = twoFingerPoint(e.touches) || { x: 0, y: 0 };
+      twoStartX = p.x; twoStartY = p.y; twoLastY = p.y;
+      twoScrolling = false;
       targetVx = targetVy = vx = vy = 0;
       hideJoystick();
       if (dragMode) { send({ t: 'up' }); dragMode = false; }
     }
   }
 
+  // Midpoint of the two gesture fingers, or null once one of them has lifted
+  // (a third finger is ignored rather than shifting the midpoint).
+  function twoFingerPoint(touches) {
+    let x = 0, y = 0, n = 0;
+    for (const t of touches) {
+      if (twoIds.includes(t.identifier)) { x += t.clientX; y += t.clientY; n++; }
+    }
+    return n === 2 ? { x: x / 2, y: y / 2 } : null;
+  }
+
+  // Two fingers moving together scroll like the right strip. Once they move
+  // past the tap threshold the gesture is no longer a right-click.
+  function twoFingerMove(e) {
+    const p = twoFingerPoint(e.touches);
+    if (!p) return;
+    if (!twoScrolling) {
+      if (Math.hypot(p.x - twoStartX, p.y - twoStartY) <= TAP_MAX_MOVE) return;
+      moved = true;
+      twoScrolling = true;
+      twoLastY = p.y;
+      cancelAnimationFrame(inertiaRAF);
+      scrollAccum = 0; scrollVel = 0; scrollLastT = performance.now();
+      return;
+    }
+    scrollDrag(p.y - twoLastY);
+    twoLastY = p.y;
+  }
+
   function trackpadMove(e) {
-    if (twoFinger) return;
     let t = null;
     for (const ct of e.changedTouches) if (ct.identifier === joyId) { t = ct; break; }
     if (!t) return;
@@ -281,8 +316,9 @@
 
   function padTouchMove(e) {
     if (onControl(e)) return;
+    if (twoFinger) { twoFingerMove(e); return; }
     if (mode === 'trackpad') { trackpadMove(e); return; }
-    if (!joyActive || twoFinger) return;
+    if (!joyActive) return;
     let t = null;
     for (const ct of e.changedTouches) if (ct.identifier === joyId) { t = ct; break; }
     if (!t) return;
@@ -312,6 +348,10 @@
     for (const t of e.changedTouches) padTouches.delete(t.identifier);
 
     if (twoFinger) {
+      if (twoScrolling && !twoFingerPoint(e.touches)) {   // a scroll finger lifted
+        twoScrolling = false;
+        scrollFling();
+      }
       if (!moved && (now - twoFingerT) < TAP_MAX_MS * 2) {
         rightClick();
         moved = true;
@@ -349,9 +389,12 @@
   function scrollMove(e) {
     e.stopPropagation(); e.preventDefault();
     const y = e.touches[0].clientY;
-    const now = performance.now();
-    const dy = y - scrollLastY;
+    scrollDrag(y - scrollLastY);
     scrollLastY = y;
+  }
+  // Shared by the strip and the two-finger pad gesture.
+  function scrollDrag(dy) {
+    const now = performance.now();
     const dt = now - scrollLastT; scrollLastT = now;
     if (dt > 0) scrollVel = dy / dt;
     scrollAccum += dy;
@@ -363,6 +406,11 @@
   }
   function scrollEnd(e) {
     e.stopPropagation();
+    scrollFling();
+  }
+  // Momentum after lifting, only if the finger was still moving when it left.
+  function scrollFling() {
+    if (performance.now() - scrollLastT > FLING_IDLE_MS) return;
     let v = scrollVel * 16;
     if (Math.abs(v) < 2) return;
     function step() {
