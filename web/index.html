@@ -76,6 +76,11 @@
 
   <button id="kb-pill" class="kb-pill hidden">Open keyboard</button>
 
+  <!-- typing strip: what was sent, and the word still being composed -->
+  <div id="type-preview" class="type-preview empty hidden" aria-hidden="true">
+    <div class="tp-line"><span id="tp-sent"></span><span id="tp-draft" class="tp-draft"></span><span class="tp-caret"></span></div>
+  </div>
+
   <div id="settings-panel" class="settings-panel hidden" role="dialog" aria-label="Settings">
     <h2>Settings</h2>
     <label for="sensitivity">Cursor sensitivity</label>

@@ -14,7 +14,9 @@ are out of scope, see [Limitations](#limitations).
 - Scroll strip on the right, volume strip on the left. Volume uses media keys, so KDE
   shows its native OSD.
 - Keyboard: when an editable field gains focus on the PC, detected via AT-SPI, the
-  phone's keyboard opens. A manual button is the fallback.
+  phone's keyboard opens. A manual button is the fallback. A strip above the keyboard
+  shows what was sent and, underlined, the word still being composed, so typos are
+  caught before they land.
 - Send to PC: push text or links from the phone to the PC clipboard.
 - The access token is embedded in the QR code, so only the device that scanned it can
   connect. It is kept across runs (`~/.config/chromepad/token`, mode 600) so a
